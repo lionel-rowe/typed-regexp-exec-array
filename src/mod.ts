@@ -11,12 +11,13 @@ export type TypedRegExpExecArray<T extends string> =
 	}
 	& Omit<RegExpExecArray, 'groups'>
 	& {
-		groups: Record<T, string>
+		groups: Record<T, string | undefined>
 	}
 
 /** Options for {@linkcode TypedRegExpExecArray} */
 export type TypedRegExpExecArrayOptions<T extends string | undefined = string | undefined> = {
-	groups?: T extends undefined ? undefined : readonly T[]
+	// wrapped in tuples to prevent distribution over unions of group names
+	groups?: [T] extends [undefined] ? undefined : readonly Exclude<T, undefined>[]
 }
 
 /**
@@ -67,7 +68,7 @@ export function convertReplacerArgs<const T extends string | undefined>(
 	const index = rest[offsetIdx] as number
 
 	const partials = rest.slice(0, offsetIdx)
-	assert(partials.every((x) => typeof x === 'string'))
+	assert(partials.every((x) => typeof x === 'string' || typeof x === 'undefined'))
 
 	const input = rest[offsetIdx + 1]
 	assert(typeof input === 'string')
@@ -75,38 +76,22 @@ export function convertReplacerArgs<const T extends string | undefined>(
 	const groups = rest[offsetIdx + 2]
 	assert(typeof groups === 'undefined' || isRecord(groups, options?.groups))
 
-	const arr: [string, ...string[]] = [match, ...partials]
-	return Object.assign(arr, { index, input, groups })
-}
-
-/**
- * Assert that a `RegExpExecArray` is a `TypedRegExpExecArray` with the specified named capture groups.
- * @param arr The `RegExpExecArray` to assert.
- * @param options The options specifying the expected named capture groups.
- * @throws An {@linkcode AssertionError} if the `arr.groups` does not match the expected named capture groups.
- */
-export function assertTypedRegExpExecArray<T extends string>(
-	arr: RegExpExecArray,
-	options: TypedRegExpExecArrayOptions<T>,
-): asserts arr is TypedRegExpExecArray<T> {
-	assert(isRecord(arr.groups, options.groups))
+	const arr: [string, ...(string | undefined)[]] = [match, ...partials]
+	return Object.assign(arr, { index, input, groups }) as RegExpExecArray
 }
 
 function isRecord<T extends string = string>(
 	x: unknown,
 	keys?: readonly T[],
-): x is Record<T, string> {
+): x is Record<T, string | undefined> {
 	if (x == null || typeof x !== 'object') return false
 
 	if (keys != null) {
 		for (const key of keys) {
-			if (!Object.hasOwn(x, key) || typeof x[key as keyof typeof x] !== 'string') {
-				return false
-			}
+			// non-participating groups are still present, with a value of `undefined`
+			if (!Object.hasOwn(x, key)) return false
 		}
-
-		return true
 	}
 
-	return Object.values(x).every((v) => typeof v === 'string')
+	return Object.values(x).every((v) => typeof v === 'string' || typeof v === 'undefined')
 }

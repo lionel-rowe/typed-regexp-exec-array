@@ -1,37 +1,5 @@
-import { assertEquals, assertThrows } from '@std/assert'
-import { assertTypedRegExpExecArray, convertReplacerArgs, type TypedRegExpExecArray } from './mod.ts'
-
-Deno.test(assertTypedRegExpExecArray.name, async (t) => {
-	await t.step('assertGroups with correct groups', () => {
-		const groups = Object.assign(Object.create(null), { initial: 'H' }) as Record<'initial', string>
-		const arr: RegExpExecArray = Object.assign(
-			['Hello', 'H'] as [string, ...string[]],
-			{
-				index: 0,
-				input: 'Hello world',
-				groups,
-			},
-		)
-
-		// @ts-expect-error should fail because arr is not yet asserted as TypedExecArray
-		const _g: TypedRegExpExecArray<'initial'> = arr
-		assertTypedRegExpExecArray(arr, { groups: ['initial'] })
-		const _g1: TypedRegExpExecArray<'initial'> = arr
-	})
-
-	await t.step('assertGroups with incorrect groups', () => {
-		const groups = Object.assign(Object.create(null), { initial: 'H' }) as Record<'initial', string>
-		const arr: RegExpExecArray = Object.assign(
-			['Hello', 'H'] as [string, ...string[]],
-			{
-				index: 0,
-				input: 'Hello world',
-				groups,
-			},
-		)
-		assertThrows(() => assertTypedRegExpExecArray(arr, { groups: ['other'] }))
-	})
-})
+import { assertEquals } from '@std/assert'
+import { convertReplacerArgs, type TypedRegExpExecArray } from './mod.ts'
 
 Deno.test(convertReplacerArgs.name, async (t) => {
 	const groups = Object.assign(Object.create(null), { initial: 'H' }) as Record<'initial', string>
@@ -68,8 +36,9 @@ Deno.test(convertReplacerArgs.name, async (t) => {
 		const result = convertReplacerArgs(args, { groups: ['initial'] })
 
 		// should succeed because 'initial' is a specified group name
-		const _g: Record<'initial', string> = result.groups
-		const _g2: Record<string, string> = result.groups
+		const _g: Record<'initial', string | undefined> = result.groups
+		const _g2: Record<string, string | undefined> = result.groups
+
 		// @ts-expect-error should fail because 'other' is not a specified group name
 		const _g3: Record<'other', string> = result.groups
 		// @ts-expect-error should fail because result.groups is not undefined
@@ -79,7 +48,6 @@ Deno.test(convertReplacerArgs.name, async (t) => {
 		const _r: TypedRegExpExecArray<'other'> = result
 
 		const _r1: TypedRegExpExecArray<'initial'> = result
-		const _r2: RegExpExecArray = result
 
 		const _x0Str = result[0] as string
 		// @ts-expect-error should fail because result[0] is always a string
@@ -110,4 +78,39 @@ Deno.test('named capture groups', () => {
 		}),
 		'H w',
 	)
+})
+
+Deno.test('nullish capture groups', () => {
+	const re = /(?<a>a)?(?<b>b)?(?<c>c)?(?<d>d)?/
+	const str = 'abd'
+	const groups = ['a', 'b', 'c', 'd'] as const
+
+	const check = (m: RegExpExecArray | TypedRegExpExecArray<typeof groups[number]>) => {
+		assertEquals(m, re.exec(str))
+
+		assertEquals(m.slice(1), ['a', 'b', undefined, 'd'])
+
+		assertEquals(
+			m.groups,
+			Object.assign(Object.create(null), {
+				a: 'a',
+				b: 'b',
+				// TS types are wrong for optional capture groups
+				c: undefined as string | undefined as string,
+				d: 'd',
+			}),
+		)
+	}
+
+	str.replace(re, (...args) => {
+		const m = convertReplacerArgs(args)
+		check(m)
+		return ''
+	})
+
+	str.replace(re, (...args) => {
+		const m = convertReplacerArgs(args, { groups })
+		check(m)
+		return ''
+	})
 })
